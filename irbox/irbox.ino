@@ -14,7 +14,6 @@ const long DEADZONE = 2;
 volatile long position = 0;
 volatile uint8_t prevState = 0;
 
-// جدول الترميز الرباعي: يقبل الحركات المنطقية فقط ويرفض الارتداد
 const int8_t QUAD_TABLE[16] = {0,-1,1,0, 1,0,0,-1, -1,0,0,1, 0,1,-1,0};
 
 BleGamepad gamepad("Steering Wheel", "ESP32", 100);
@@ -23,13 +22,8 @@ float smoothed = 0;
 
 void IRAM_ATTR readEncoder() {
   uint8_t curr = (digitalRead(ENC_A) << 1) | digitalRead(ENC_B);
-  long np = position + QUAD_TABLE[(prevState << 2) | curr];
+  position += QUAD_TABLE[(prevState << 2) | curr];
   prevState = curr;
-
-  // حصر العداد داخل الحد حتى لا يتراكم خطأ
-  if (np > STEPS_PER_SIDE)  np = STEPS_PER_SIDE;
-  if (np < -STEPS_PER_SIDE) np = -STEPS_PER_SIDE;
-  position = np;
 }
 
 void setup() {
@@ -51,9 +45,12 @@ void loop() {
     long p = position;
     interrupts();
 
+    // حصر القيمة في الحساب فقط، وليس داخل المقاطعة
+    if (p > STEPS_PER_SIDE)  p = STEPS_PER_SIDE;
+    if (p < -STEPS_PER_SIDE) p = -STEPS_PER_SIDE;
+
     if (abs(p) <= DEADZONE) p = 0;
 
-    // حساب بالكسور لإعطاء قيم وسطى بدل القفز
     float target = ((float)p / STEPS_PER_SIDE) * 32767.0;
 
     smoothed += (target - smoothed) * 0.2;
