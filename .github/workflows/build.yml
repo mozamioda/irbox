@@ -8,7 +8,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
       - name: Install arduino-cli
         uses: arduino/setup-arduino-cli@v2
@@ -22,7 +23,7 @@ jobs:
 
       - name: Install libraries
         run: |
-          arduino-cli lib install "ESP32 BLE Gamepad"
+          arduino-cli lib install --git-url https://github.com/lemmingDev/ESP32-BLE-Gamepad
           arduino-cli lib install "NimBLE-Arduino"
 
       - name: Compile
