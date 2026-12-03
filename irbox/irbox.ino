@@ -9,10 +9,10 @@
 const int STEPS_PER_LOCK = 40;
 
 // منطقة ميتة حول المنتصف لمنع الاهتزاز
-const int DEADZONE = 3;
+const int DEADZONE = 5;
 
 // مدة تجاهل النبضات الكاذبة (ميلي ثانية)
-const unsigned long DEBOUNCE_MS = 3;
+const unsigned long DEBOUNCE_MS = 6;
 
 volatile long position = 0;
 volatile unsigned long lastInterruptTime = 0;
