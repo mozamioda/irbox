@@ -5,22 +5,17 @@
 #define GAS_PIN 25
 #define BRAKE_PIN 26
 
-// عدد النبضات من المنتصف إلى أقصى جهة (اضبطه بالخطوات أدناه)
-int STEPS_PER_SIDE = 60;
-
-// منطقة ميتة صغيرة حول المنتصف
-const int DEADZONE = 2;
+// عدد النبضات من المنتصف إلى أقصى جهة (عدّله حسب الإحساس)
+const float STEPS_PER_SIDE = 60.0;
 
 volatile long position = 0;
 volatile uint8_t prevState = 0;
 
-// جدول الترميز الرباعي: يتجاهل القراءات غير المنطقية
 const int8_t QUAD_TABLE[16] = {0,-1,1,0, 1,0,0,-1, -1,0,0,1, 0,1,-1,0};
 
 BleGamepad gamepad("Steering Wheel", "ESP32", 100);
 
 float smoothed = 0;
-unsigned long lastPrint = 0;
 
 void IRAM_ATTR readEncoder() {
   uint8_t curr = (digitalRead(ENC_A) << 1) | digitalRead(ENC_B);
@@ -29,8 +24,6 @@ void IRAM_ATTR readEncoder() {
 }
 
 void setup() {
-  Serial.begin(115200);
-
   pinMode(ENC_A, INPUT_PULLUP);
   pinMode(ENC_B, INPUT_PULLUP);
   pinMode(GAS_PIN, INPUT_PULLUP);
@@ -45,13 +38,18 @@ void setup() {
 
 void loop() {
   if (gamepad.isConnected()) {
+    noInterrupts();
     long p = position;
-    if (abs(p) <= DEADZONE) p = 0;
-    p = constrain(p, -STEPS_PER_SIDE, STEPS_PER_SIDE);
+    interrupts();
 
-    float target = map(p, -STEPS_PER_SIDE, STEPS_PER_SIDE, -32767, 32767);
-    smoothed += (target - smoothed) * 0.3;
-    gamepad.setLeftThumb((int)smoothed, 0);
+    float ratio = p / STEPS_PER_SIDE;
+    if (ratio > 1.0) ratio = 1.0;
+    if (ratio < -1.0) ratio = -1.0;
+
+    float target = ratio * 32767.0;
+    smoothed += (target - smoothed) * 0.15;
+
+    gamepad.setLeftThumb((int16_t)smoothed, 0);
 
     if (digitalRead(GAS_PIN) == LOW)   gamepad.press(BUTTON_1);
     else                               gamepad.release(BUTTON_1);
@@ -60,10 +58,5 @@ void loop() {
     else                               gamepad.release(BUTTON_2);
   }
 
-  // طباعة العداد كل نصف ثانية للمعايرة
-  if (millis() - lastPrint > 500) {
-    Serial.println(position);
-    lastPrint = millis();
-  }
   delay(10);
 }
