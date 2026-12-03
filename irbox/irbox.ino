@@ -6,13 +6,13 @@
 #define BRAKE_PIN 26
 
 // عدد النبضات من أقصى اليسار إلى أقصى اليمين (عدّله حسب الإحساس)
-const int STEPS_PER_LOCK = 40;
+const int STEPS_PER_LOCK = 60;
 
 // منطقة ميتة حول المنتصف لمنع الاهتزاز
 const int DEADZONE = 5;
 
 // مدة تجاهل النبضات الكاذبة (ميلي ثانية)
-const unsigned long DEBOUNCE_MS = 6;
+const unsigned long DEBOUNCE_MS = 8;
 
 volatile long position = 0;
 volatile unsigned long lastInterruptTime = 0;
@@ -24,10 +24,15 @@ void IRAM_ATTR readEncoder() {
   if (now - lastInterruptTime < DEBOUNCE_MS) return;
   lastInterruptTime = now;
 
-  int a = digitalRead(ENC_A);
+  // تأكيد القراءة: نتأكد أن A ما زال على حالته بعد فترة قصيرة
+  int a1 = digitalRead(ENC_A);
+  delayMicroseconds(50);
+  int a2 = digitalRead(ENC_A);
+  if (a1 != a2) return;
+
   int b = digitalRead(ENC_B);
-  if (a == b) position++;
-  else        position--;
+  if (a1 == b) position++;
+  else         position--;
 }
 
 float smoothed = 0;
