@@ -6,11 +6,15 @@
 #define BRAKE_PIN 26
 
 // عدد النبضات من المنتصف إلى أقصى جهة (عدّله حسب الإحساس)
-const float STEPS_PER_SIDE = 60.0;
+const long STEPS_PER_SIDE = 60;
+
+// منطقة ميتة صغيرة حول المنتصف
+const long DEADZONE = 2;
 
 volatile long position = 0;
 volatile uint8_t prevState = 0;
 
+// جدول الترميز الرباعي: يقبل الحركات المنطقية فقط ويرفض الارتداد
 const int8_t QUAD_TABLE[16] = {0,-1,1,0, 1,0,0,-1, -1,0,0,1, 0,1,-1,0};
 
 BleGamepad gamepad("Steering Wheel", "ESP32", 100);
@@ -19,8 +23,13 @@ float smoothed = 0;
 
 void IRAM_ATTR readEncoder() {
   uint8_t curr = (digitalRead(ENC_A) << 1) | digitalRead(ENC_B);
-  position += QUAD_TABLE[(prevState << 2) | curr];
+  long np = position + QUAD_TABLE[(prevState << 2) | curr];
   prevState = curr;
+
+  // حصر العداد داخل الحد حتى لا يتراكم خطأ
+  if (np > STEPS_PER_SIDE)  np = STEPS_PER_SIDE;
+  if (np < -STEPS_PER_SIDE) np = -STEPS_PER_SIDE;
+  position = np;
 }
 
 void setup() {
@@ -42,13 +51,12 @@ void loop() {
     long p = position;
     interrupts();
 
-    float ratio = p / STEPS_PER_SIDE;
-    if (ratio > 1.0) ratio = 1.0;
-    if (ratio < -1.0) ratio = -1.0;
+    if (abs(p) <= DEADZONE) p = 0;
 
-    float target = ratio * 32767.0;
-    smoothed += (target - smoothed) * 0.15;
+    // حساب بالكسور لإعطاء قيم وسطى بدل القفز
+    float target = ((float)p / STEPS_PER_SIDE) * 32767.0;
 
+    smoothed += (target - smoothed) * 0.2;
     gamepad.setLeftThumb((int16_t)smoothed, 0);
 
     if (digitalRead(GAS_PIN) == LOW)   gamepad.press(BUTTON_1);
@@ -57,6 +65,5 @@ void loop() {
     if (digitalRead(BRAKE_PIN) == LOW) gamepad.press(BUTTON_2);
     else                               gamepad.release(BUTTON_2);
   }
-
   delay(10);
 }
