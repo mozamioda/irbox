@@ -5,55 +5,63 @@
 #define GAS_PIN 25
 #define BRAKE_PIN 26
 
-const long STEPS_PER_SIDE = 60;   // من المنتصف للطرف
-const long DEADZONE = 3;
-const unsigned long DEBOUNCE_US = 800;  // ميكروثانية — أدق من millis
+// عدد النبضات من أقصى اليسار إلى أقصى اليمين (عدّله حسب الإحساس)
+const int STEPS_PER_LOCK = 40;
+
+// منطقة ميتة حول المنتصف لمنع الاهتزاز
+const int DEADZONE = 3;
+
+// مدة تجاهل النبضات الكاذبة (ميلي ثانية)
+const unsigned long DEBOUNCE_MS = 3;
 
 volatile long position = 0;
-volatile uint8_t prevState = 0;
-volatile unsigned long lastISR = 0;
-
-const int8_t QUAD_TABLE[16] = {0,-1,1,0, 1,0,0,-1, -1,0,0,1, 0,1,-1,0};
+volatile unsigned long lastInterruptTime = 0;
 
 BleGamepad gamepad("Steering Wheel", "ESP32", 100);
-float smoothed = 0;
 
 void IRAM_ATTR readEncoder() {
-  unsigned long now = micros();
-  if (now - lastISR < DEBOUNCE_US) return;   // debounce زمني
-  lastISR = now;
+  unsigned long now = millis();
+  if (now - lastInterruptTime < DEBOUNCE_MS) return;
+  lastInterruptTime = now;
 
-  uint8_t curr = (digitalRead(ENC_A) << 1) | digitalRead(ENC_B);
-  int8_t delta = QUAD_TABLE[(prevState << 2) | curr];
-  if (delta != 0) position += delta;         // تجاهل الحالات غير الصالحة
-  prevState = curr;
+  int a = digitalRead(ENC_A);
+  int b = digitalRead(ENC_B);
+  if (a == b) position++;
+  else        position--;
 }
 
+float smoothed = 0;
+
 void setup() {
+  Serial.begin(115200);
+
   pinMode(ENC_A, INPUT_PULLUP);
   pinMode(ENC_B, INPUT_PULLUP);
   pinMode(GAS_PIN, INPUT_PULLUP);
   pinMode(BRAKE_PIN, INPUT_PULLUP);
 
-  prevState = (digitalRead(ENC_A) << 1) | digitalRead(ENC_B);
   attachInterrupt(digitalPinToInterrupt(ENC_A), readEncoder, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(ENC_B), readEncoder, CHANGE);
 
   gamepad.begin();
 }
 
 void loop() {
   if (gamepad.isConnected()) {
-    noInterrupts();
     long p = position;
-    interrupts();
 
-    p = constrain(p, -STEPS_PER_SIDE, STEPS_PER_SIDE);
+    // تطبيق المنطقة الميتة
     if (abs(p) <= DEADZONE) p = 0;
 
-    float target = ((float)p / STEPS_PER_SIDE) * 32767.0;
-    smoothed += (target - smoothed) * 0.25;
-    gamepad.setLeftThumb((int16_t)smoothed, 0);
+    // حصر القيمة ضمن الحد الأقصى
+    p = constrain(p, -STEPS_PER_LOCK, STEPS_PER_LOCK);
+
+    // تحويل إلى قيمة الجويستيك
+    float target = map(p, -STEPS_PER_LOCK, STEPS_PER_LOCK, -32767, 32767);
+
+    // تنعيم الحركة: كل قراءة تقترب تدريجياً من الهدف
+    smoothed += (target - smoothed) * 0.3;
+
+    gamepad.setLeftThumb((int)smoothed, 0);
 
     if (digitalRead(GAS_PIN) == LOW)   gamepad.press(BUTTON_1);
     else                               gamepad.release(BUTTON_1);
