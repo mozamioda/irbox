@@ -9,7 +9,7 @@
 const int STEPS_PER_LOCK = 30;
 
 // منطقة ميتة حول المنتصف
-const int DEADZONE = 6;
+const int DEADZONE = 7;
 
 // عدد القراءات المتتالية المطلوبة لقبول تغيير الحالة (4 × 0.5ms = 2ms)
 const uint8_t STABLE_COUNT = 4;
