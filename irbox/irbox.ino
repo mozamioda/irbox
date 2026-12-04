@@ -6,7 +6,7 @@
 #define BRAKE_PIN 26
 
 // عدد النبضات من أقصى اليسار إلى أقصى اليمين (عدّله حسب الإحساس)
-const int STEPS_PER_LOCK = 30;
+const int STEPS_PER_LOCK = 25;
 
 // منطقة ميتة حول المنتصف
 const int DEADZONE = 7;
@@ -72,9 +72,9 @@ void setup() {
   stableB = digitalRead(ENC_B);
   lastState = (stableA << 1) | stableB;
 
-  timer = timerBegin(1000000);             // مؤقت بتردد 1 ميغاهيرتز
+  timer = timerBegin(1000000);
   timerAttachInterrupt(timer, &onTimer);
-  timerAlarm(timer, 500, true, 0);         // كل 500 ميكروثانية
+  timerAlarm(timer, 500, true, 0);
 
   gamepad.begin();
 }
@@ -85,6 +85,9 @@ void loop() {
     long p = position;
     interrupts();
 
+    // عكس اتجاه المقود: يسار يلف يسار، ويمين يلف يمين
+    p = -p;
+
     if (abs(p) <= DEADZONE) p = 0;
     p = constrain(p, -STEPS_PER_LOCK, STEPS_PER_LOCK);
 
@@ -92,11 +95,12 @@ void loop() {
     smoothed += (target - smoothed) * 0.3;
     gamepad.setLeftThumb((int16_t)smoothed, 0);
 
-    if (digitalRead(GAS_PIN) == LOW)   gamepad.press(BUTTON_1);
-    else                               gamepad.release(BUTTON_1);
+    // عكس منطق الأزرار: الترك يوصل، والضغط يفصل
+    if (digitalRead(GAS_PIN) == HIGH)   gamepad.press(BUTTON_1);
+    else                                gamepad.release(BUTTON_1);
 
-    if (digitalRead(BRAKE_PIN) == LOW) gamepad.press(BUTTON_2);
-    else                               gamepad.release(BUTTON_2);
+    if (digitalRead(BRAKE_PIN) == HIGH) gamepad.press(BUTTON_2);
+    else                                gamepad.release(BUTTON_2);
   }
   delay(10);
 }
