@@ -6,67 +6,91 @@
 #define BRAKE_PIN 26
 
 // عدد النبضات من أقصى اليسار إلى أقصى اليمين (عدّله حسب الإحساس)
-const int STEPS_PER_LOCK = 60;
+const int STEPS_PER_LOCK = 120;
 
-// منطقة ميتة حول المنتصف لمنع الاهتزاز
-const int DEADZONE = 5;
+// منطقة ميتة حول المنتصف
+const int DEADZONE = 10;
 
-// مدة تجاهل النبضات الكاذبة (ميلي ثانية)
-const unsigned long DEBOUNCE_MS = 8;
+// عدد القراءات المتتالية المطلوبة لقبول تغيير الحالة (4 × 0.5ms = 2ms)
+const uint8_t STABLE_COUNT = 4;
 
 volatile long position = 0;
-volatile unsigned long lastInterruptTime = 0;
+
+volatile uint8_t stableA = 0, stableB = 0;
+volatile uint8_t countA = 0, countB = 0;
+volatile uint8_t lastState = 0;
+
+// جدول الترميز الرباعي
+const int8_t QUAD_TABLE[16] = {0,-1,1,0, 1,0,0,-1, -1,0,0,1, 0,1,-1,0};
+
+hw_timer_t *timer = NULL;
 
 BleGamepad gamepad("Steering Wheel", "ESP32", 100);
 
-void IRAM_ATTR readEncoder() {
-  unsigned long now = millis();
-  if (now - lastInterruptTime < DEBOUNCE_MS) return;
-  lastInterruptTime = now;
-
-  // تأكيد القراءة: نتأكد أن A ما زال على حالته بعد فترة قصيرة
-  int a1 = digitalRead(ENC_A);
-  delayMicroseconds(50);
-  int a2 = digitalRead(ENC_A);
-  if (a1 != a2) return;
-
-  int b = digitalRead(ENC_B);
-  if (a1 == b) position++;
-  else         position--;
-}
-
 float smoothed = 0;
 
-void setup() {
-  Serial.begin(115200);
+// يعمل كل 0.5 ميلي ثانية
+void IRAM_ATTR onTimer() {
+  uint8_t rawA = digitalRead(ENC_A);
+  uint8_t rawB = digitalRead(ENC_B);
 
+  // تأكيد A
+  if (rawA != stableA) {
+    if (++countA >= STABLE_COUNT) {
+      stableA = rawA;
+      countA = 0;
+    }
+  } else {
+    countA = 0;
+  }
+
+  // تأكيد B
+  if (rawB != stableB) {
+    if (++countB >= STABLE_COUNT) {
+      stableB = rawB;
+      countB = 0;
+    }
+  } else {
+    countB = 0;
+  }
+
+  // فك الترميز الرباعي على الحالة المستقرة فقط
+  uint8_t curr = (stableA << 1) | stableB;
+  if (curr != lastState) {
+    position += QUAD_TABLE[(lastState << 2) | curr];
+    lastState = curr;
+  }
+}
+
+void setup() {
   pinMode(ENC_A, INPUT_PULLUP);
   pinMode(ENC_B, INPUT_PULLUP);
   pinMode(GAS_PIN, INPUT_PULLUP);
   pinMode(BRAKE_PIN, INPUT_PULLUP);
 
-  attachInterrupt(digitalPinToInterrupt(ENC_A), readEncoder, CHANGE);
+  stableA = digitalRead(ENC_A);
+  stableB = digitalRead(ENC_B);
+  lastState = (stableA << 1) | stableB;
+
+  timer = timerBegin(1000000);             // مؤقت بتردد 1 ميغاهيرتز
+  timerAttachInterrupt(timer, &onTimer);
+  timerAlarm(timer, 500, true, 0);         // كل 500 ميكروثانية
 
   gamepad.begin();
 }
 
 void loop() {
   if (gamepad.isConnected()) {
+    noInterrupts();
     long p = position;
+    interrupts();
 
-    // تطبيق المنطقة الميتة
     if (abs(p) <= DEADZONE) p = 0;
-
-    // حصر القيمة ضمن الحد الأقصى
     p = constrain(p, -STEPS_PER_LOCK, STEPS_PER_LOCK);
 
-    // تحويل إلى قيمة الجويستيك
-    float target = map(p, -STEPS_PER_LOCK, STEPS_PER_LOCK, -32767, 32767);
-
-    // تنعيم الحركة: كل قراءة تقترب تدريجياً من الهدف
+    float target = ((float)p / STEPS_PER_LOCK) * 32767.0;
     smoothed += (target - smoothed) * 0.3;
-
-    gamepad.setLeftThumb((int)smoothed, 0);
+    gamepad.setLeftThumb((int16_t)smoothed, 0);
 
     if (digitalRead(GAS_PIN) == LOW)   gamepad.press(BUTTON_1);
     else                               gamepad.release(BUTTON_1);
