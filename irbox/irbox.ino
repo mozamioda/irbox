@@ -6,10 +6,10 @@
 #define BRAKE_PIN 26
 
 // عدد النبضات من أقصى اليسار إلى أقصى اليمين (عدّله حسب الإحساس)
-const int STEPS_PER_LOCK = 10;
+const int STEPS_PER_LOCK = 30;
 
 // منطقة ميتة حول المنتصف
-const int DEADZONE = 10;
+const int DEADZONE = 6;
 
 // عدد القراءات المتتالية المطلوبة لقبول تغيير الحالة (4 × 0.5ms = 2ms)
 const uint8_t STABLE_COUNT = 4;
